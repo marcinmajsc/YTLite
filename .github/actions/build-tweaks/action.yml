@@ -3,38 +3,47 @@ description: Downloads YouTube Plus and builds the optional tweaks into the work
 
 inputs:
   enable_youpip:
+    description: Build YouPiP
     required: false
     default: "false"
 
   enable_ytuhd:
+    description: Build YTUHD
     required: false
     default: "false"
 
   enable_yq:
+    description: Build YouQuality
     required: false
     default: "false"
 
   enable_ryd:
+    description: Build Return YouTube Dislikes
     required: false
     default: "false"
 
   enable_ytabc:
+    description: Build YTABConfig
     required: false
     default: "false"
 
   enable_demc:
+    description: Build DontEatMyContent
     required: false
     default: "false"
 
   enable_localization:
+    description: Update the YouTube Plus localization files
     required: false
     default: "false"
 
   tweak_version:
+    description: YouTube Plus release version to download
     required: false
     default: ""
 
   tweak_url:
+    description: Custom YouTube Plus DEB URL overriding tweak_version
     required: false
     default: ""
 
@@ -52,55 +61,62 @@ runs:
         fi
         echo "THEOS=${{ github.workspace }}/theos" >> $GITHUB_ENV
 
-    - name: Install Dependencies
+    - name: Install dependencies
+      shell: bash
+      run: |
+        brew install wget dpkg pipx
+        echo "$(pipx environment --value PIPX_BIN_DIR)" >> "$GITHUB_PATH"
+        if [[ "${{ inputs.enable_localization }}" == "true" ]]; then
+          brew install coreutils
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+        fi
+
+    - name: Set up Xcode build tools
       if: ${{ steps.flags.outputs.any == 'true' }}
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libtinfo6 libplist-utils
+        xcodebuild -version
+        xcrun --sdk iphoneos --find clang
+        brew install make ldid meson ninja
+        echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
 
-    - name: Restore Theos
+    - name: Set up Theos
       if: ${{ steps.flags.outputs.any == 'true' }}
-      id: theos
-      uses: actions/cache/restore@v5
-      with:
-        path: theos/
-        key: theos_linux_9bc7340_test-210562a
-
-    - name: Setup Theos
-      if: ${{ steps.flags.outputs.any == 'true' && steps.theos.outputs.cache-hit != 'true' }}
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7.0.1
       with:
         repository: theos/theos
-        ref: 9bc73406cf80b711ef4d02c15ff1dedc4478a275
+        ref: master
         path: theos
         submodules: recursive
+        persist-credentials: false
 
-    - name: Install iOS toolchain
-      if: ${{ steps.flags.outputs.any == 'true' && steps.theos.outputs.cache-hit != 'true' }}
-      shell: bash
-      run: |
-        curl -sL https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-$(uname -m).tar.xz | tar -xJf - -C $THEOS/toolchain/
-        test -x $THEOS/toolchain/linux/iphone/bin/clang
+    - name: Cache iOS SDK
+      if: ${{ steps.flags.outputs.any == 'true' }}
+      id: sdk
+      uses: actions/cache@v6.1.0
+      with:
+        path: theos/sdks/iPhoneOS27.3.sdk
+        key: ${{ runner.os }}-xybp888-iPhoneOS27.3.sdk
 
     - name: Download iOS SDK
-      if: ${{ steps.flags.outputs.any == 'true' && steps.theos.outputs.cache-hit != 'true' }}
+      if: ${{ steps.flags.outputs.any == 'true' && steps.sdk.outputs.cache-hit != 'true' }}
       shell: bash
       run: |
-        git clone --quiet -n --depth=1 --filter=tree:0 https://github.com/theos/sdks/
-        cd sdks
-        git sparse-checkout set --no-cone iPhoneOS16.5.sdk
-        git checkout
-        mv *.sdk $THEOS/sdks
-        cd ..
-        rm -rf sdks
+        git clone --quiet -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs.git
+        git -C iOS-SDKs sparse-checkout set --cone iPhoneOS27.3.sdk
+        git -C iOS-SDKs checkout
+        mkdir -p "$THEOS/sdks"
+        mv iOS-SDKs/iPhoneOS27.3.sdk "$THEOS/sdks/"
+        rm -rf iOS-SDKs
 
-    - name: Save Theos
-      if: ${{ steps.flags.outputs.any == 'true' && steps.theos.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v5
-      with:
-        path: theos/
-        key: theos_linux_9bc7340_test-210562a
+    - name: Select iOS 27.3 SDK for compilation and linking
+      if: ${{ steps.flags.outputs.any == 'true' }}
+      shell: bash
+      run: |
+        sdk="$THEOS/sdks/iPhoneOS27.3.sdk"
+        test -f "$sdk/SDKSettings.json"
+        echo "ISYSROOT=$sdk" >> "$GITHUB_ENV"
+        echo "SYSROOT=$sdk" >> "$GITHUB_ENV"
 
     - name: Download YouTube Plus (by version)
       if: ${{ inputs.tweak_url == '' && inputs.tweak_version != '' }}

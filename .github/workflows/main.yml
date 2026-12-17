@@ -88,17 +88,21 @@ concurrency:
 jobs:
   build:
     name: Build YouTube Plus app
-    runs-on: ubuntu-latest
+    runs-on: xcode-27
     permissions:
       contents: write
 
     steps:
       - name: Hide sensitive inputs
-        uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
+        uses: levibostian/action-hide-sensitive-inputs@1.2.1
         with:
           exclude_inputs: bundle_id,display_name,enable_demc,enable_ryd,enable_ytabc,enable_youpip,enable_yq,enable_ytuhd,enable_localization,info_note,tweak_version
 
-      - uses: actions/checkout@v6
+      - name: Use Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app/Contents/Developer
+
+      - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: .github
 
@@ -167,7 +171,7 @@ jobs:
           cyan -i youtube.ipa -o ${{ steps.names.outputs.file }} -uwef $tweaks -n "${{ inputs.display_name }}" -b ${{ inputs.bundle_id }}
 
       - name: Upload to GitHub Releases
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@v3.0.6
         with:
           tag_name: ${{ steps.names.outputs.tag }}
           name: ${{ steps.names.outputs.title }}
